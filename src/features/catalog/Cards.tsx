@@ -40,12 +40,25 @@ export function Card({ item, locale }: { item: Title; locale: string }) {
           "mt-[5px] flex justify-between text-xs text-muted-foreground"
         }
       >
-        <span>{year(item) || "—"}</span>
-        <span
-          className={"text-primary [&_b]:ml-[3px] [&_b]:text-rating-foreground"}
-        >
-          ★ <b>{item.vote_average?.toFixed(1) || "—"}</b>
-        </span>
+        {item.watched_at && !Number.isNaN(Date.parse(item.watched_at)) ? (
+          <span>
+            {locale === "pt-BR"
+              ? "Visto em"
+              : locale === "es"
+                ? "Visto el"
+                : "Watched on"}{" "}
+            {new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
+              new Date(item.watched_at),
+            )}
+          </span>
+        ) : (
+          <>
+            <span>{year(item) || "—"}</span>
+            <span className="text-primary [&_b]:ml-[3px] [&_b]:text-rating-foreground">
+              ★ <b>{item.vote_average?.toFixed(1) || "—"}</b>
+            </span>
+          </>
+        )}
       </div>
     </Link>
   );

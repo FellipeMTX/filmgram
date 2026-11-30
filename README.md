@@ -41,7 +41,7 @@ and acting/directing filters combine with search. The initial view shows two row
 screen size; expand it to see more and navigate through pages. Links and filters preserve the
 selected locale.
 
-Signed-in users can rate a professional from 1 to 5 and optionally add a review and up to ten
+Signed-in users can rate a professional from 0 to 10 and optionally add a review and up to ten
 related works. Each account has one editable rating per professional. The profile displays the
 average and count across all ratings; no average is shown when there are none. Professional
 reviews currently appear on the professional profile only, not in the following feed or account

@@ -26,7 +26,7 @@ export function safeReturnPath(raw: string | null | undefined): string {
     !raw.startsWith("/") ||
     raw.startsWith("//") ||
     /[\\\u0000-\u001f\u007f]/.test(raw) ||
-    /%(?:2f|5c|00|0[0-9a-f]|1[0-9a-f]|7f)/i.test(raw)
+    /%(?:2f|5c|00|0[0-9a-f]|1[0-9a-f]|7f)/i.test(raw.split(/[?#]/, 1)[0]!)
   )
     return fallback;
   try {

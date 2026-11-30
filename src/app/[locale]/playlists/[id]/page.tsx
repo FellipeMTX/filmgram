@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PlaylistCover } from "@/components/playlist-cover";
+import { PlaylistVisibility } from "@/features/playlists/PlaylistVisibility";
 import { PlaylistItems } from "@/features/playlists/PlaylistItemControls";
 import { SocialEmpty } from "@/features/social/SocialEmpty";
 import { getPlaylist } from "@/features/playlists/queries";
@@ -81,6 +82,13 @@ export default async function PlaylistDetail({
             >
               {list.profiles.display_name}
             </Link>
+          )}
+          {owner && (
+            <PlaylistVisibility
+              locale={locale}
+              id={list.id}
+              isPublic={list.is_public}
+            />
           )}
           {list.description && (
             <p className="mt-4 whitespace-pre-wrap break-words text-muted-foreground">

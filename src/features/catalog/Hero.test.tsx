@@ -53,6 +53,18 @@ describe("featured carousel", () => {
     advance(1);
     expect(screen.getByRole("heading", { name: "Second" })).toBeInTheDocument();
   });
+  it("keeps a manual pause after focus leaves and resumes on request", () => {
+    render(<Hero items={items} locale="en" trendingKeys={[]} />);
+    const section = screen.getByRole("region", { name: /featured/i });
+    fireEvent.focus(screen.getByRole("button", { name: "Pause highlights" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause highlights" }));
+    fireEvent.blur(section, { relatedTarget: document.body });
+    advance(12000);
+    expect(screen.getByRole("heading", { name: "First" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Play highlights" }));
+    advance(6000);
+    expect(screen.getByRole("heading", { name: "Second" })).toBeInTheDocument();
+  });
   it("does not autoplay when reduced motion is requested", () => {
     vi.stubGlobal("matchMedia", () => ({
       matches: true,

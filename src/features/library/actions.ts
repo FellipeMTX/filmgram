@@ -11,42 +11,46 @@ async function auth() {
   if (!user) throw new Error("Please sign in");
   return { db, user };
 }
-export async function toggleTitle(form: FormData) {
+export async function setTitleState(form: FormData) {
   const { db, user } = await auth();
   const table = text(form, "table");
-  if (table !== "favorites" && table !== "watched" && table !== "title_likes")
+  const desired = text(form, "desired");
+  if (
+    (table !== "watched" && table !== "title_likes") ||
+    (desired !== "true" && desired !== "false")
+  )
     throw new Error("Invalid action");
   const media_type = text(form, "media_type"),
     tmdb_id = Number(text(form, "tmdb_id"));
   if (
     !["movie", "tv"].includes(media_type) ||
-    !Number.isInteger(tmdb_id) ||
+    !Number.isSafeInteger(tmdb_id) ||
     tmdb_id <= 0
   )
     throw new Error("Invalid title");
   const key = { user_id: user.id, media_type, tmdb_id };
-  const { data: existing, error: readError } = await db
-    .from(table)
-    .select("user_id")
-    .match(key)
-    .maybeSingle();
-  if (readError) throw readError;
-  if (existing) {
-    const { error } = await db.from(table).delete().match(key);
-    if (error) throw error;
-  } else if (table === "title_likes") {
-    const { error } = await db.from("title_likes").insert(key);
-    if (error) throw error;
-  } else {
-    const row = {
-      ...key,
-      media_title: text(form, "media_title"),
-      poster_path: text(form, "poster_path") || null,
-      genre_ids: text(form, "genre_ids").split(",").filter(Boolean).map(Number),
-    };
-    const { error } = await db.from(table).insert(row);
-    if (error) throw error;
-  }
+  const options = {
+    onConflict: "user_id,media_type,tmdb_id",
+    ignoreDuplicates: true,
+  };
+  const result =
+    desired === "false"
+      ? await db.from(table).delete().match(key)
+      : table === "title_likes"
+        ? await db.from("title_likes").upsert(key, options)
+        : await db.from("watched").upsert(
+            {
+              ...key,
+              media_title: text(form, "media_title"),
+              poster_path: text(form, "poster_path") || null,
+              genre_ids: text(form, "genre_ids")
+                .split(",")
+                .filter(Boolean)
+                .map(Number),
+            },
+            options,
+          );
+  if (result.error) throw result.error;
   revalidatePath("/", "layout");
 }
 export async function setTitleCollection(form: FormData) {

@@ -9,6 +9,9 @@ describe("OAuth return paths", () => {
     expect(
       safeReturnPath("/pt-BR/person/3223?q=Iron&type=movie#person-reviews"),
     ).toBe("/pt-BR/person/3223?q=Iron&type=movie#person-reviews");
+    expect(
+      safeReturnPath("/pt-BR/person/3223?q=Face%2FOff#person-reviews"),
+    ).toBe("/pt-BR/person/3223?q=Face%2FOff#person-reviews");
     expect(authErrorPath("/es/playlists?x=1")).toBe(
       "/es/playlists?x=1&auth_error=1",
     );

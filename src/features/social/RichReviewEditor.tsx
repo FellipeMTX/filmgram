@@ -15,7 +15,11 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { reviewVideoId } from "./review-content";
+import {
+  parseReviewContent,
+  reviewVideoId,
+  REVIEW_CONTENT_MAX_LENGTH,
+} from "./review-content";
 
 type Inline = {
   text: string;
@@ -122,7 +126,9 @@ function serialize(json: JSONContent): Document {
         blocks.push({
           type: node.type,
           children,
-          ...(node.attrs?.textAlign ? { align: node.attrs.textAlign } : {}),
+          ...(node.attrs?.textAlign && node.attrs.textAlign !== "left"
+            ? { align: node.attrs.textAlign }
+            : {}),
         });
     } else if (node.type === "bulletList" || node.type === "orderedList") {
       blocks.push({
@@ -178,29 +184,44 @@ function initialContent(
   if (document?.blocks?.length)
     return {
       type: "doc",
-      content: document.blocks.map((block) => {
-        if (block.type === "youtube")
-          return {
-            type: "paragraph",
-            content: [{ type: "text", text: block.url }],
-          };
-        if (block.type === "bulletList" || block.type === "orderedList")
+      content: [
+        ...document.blocks.map((block) => {
+          if (block.type === "youtube")
+            return {
+              type: "paragraph",
+              content: [{ type: "text", text: block.url }],
+            };
+          if (block.type === "bulletList" || block.type === "orderedList")
+            return {
+              type: block.type,
+              content: block.items.map((item) => ({
+                type: "listItem",
+                content: [{ type: "paragraph", content: textNodes(item) }],
+              })),
+            };
           return {
             type: block.type,
-            content: block.items.map((item) => ({
-              type: "listItem",
-              content: [{ type: "paragraph", content: textNodes(item) }],
-            })),
+            attrs: {
+              textAlign: block.align || "left",
+              ...(block.type === "heading" ? { level: 3 } : {}),
+            },
+            content: textNodes("children" in block ? block.children : []),
           };
-        return {
-          type: block.type,
-          attrs: {
-            textAlign: block.align || "left",
-            ...(block.type === "heading" ? { level: 3 } : {}),
-          },
-          content: textNodes("children" in block ? block.children : []),
-        };
-      }),
+        }),
+        ...(video && !document.blocks.some((block) => block.type === "youtube")
+          ? [
+              {
+                type: "paragraph",
+                content: [
+                  {
+                    type: "text",
+                    text: `https://www.youtube.com/watch?v=${video}`,
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
     };
   const lines = body ? body.split("\n") : [""];
   if (video) lines.push(`https://www.youtube.com/watch?v=${video}`);
@@ -390,5 +411,23 @@ export function RichReviewEditor({
       )}
     </div>
   );
+}
+export function overflowLegacyVideo(
+  document: Document | null,
+  video: string | null,
+): string | null {
+  if (
+    !document ||
+    !video ||
+    document.blocks.some((block) => block.type === "youtube")
+  )
+    return null;
+  const url = `https://www.youtube.com/watch?v=${video}`;
+  if (!reviewVideoId(url)) return null;
+  const payload = serialize(initialContent(document, "", video));
+  return JSON.stringify(payload).length <= REVIEW_CONTENT_MAX_LENGTH &&
+    parseReviewContent(payload)
+    ? null
+    : video;
 }
 export { initialContent, serialize };

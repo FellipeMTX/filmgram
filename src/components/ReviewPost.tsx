@@ -1,23 +1,10 @@
 "use client";
 
-import { titleReviewHref } from "@/features/catalog/movie-section-links";
-
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
-import { X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { TitleReviewContext } from "@/features/social/TitleReviewContext";
 import {
   CommunityEditControl,
   CommunityCardEditor,
@@ -29,13 +16,15 @@ import { ReviewRichText } from "@/components/ReviewRichText";
 import { FilmgramRating } from "@/components/FilmgramRating";
 import { reviewYoutubeId } from "@/features/social/review-content";
 
-const ReviewPostModal = createContext<{
-  open: boolean;
-  mode: "read" | "discussion";
-  feed: boolean;
-  openDiscussion?: (button: HTMLButtonElement) => void;
-}>({ open: false, mode: "read", feed: false });
-export const useReviewPostModal = () => useContext(ReviewPostModal);
+import { ReviewPostModal } from "@/features/social/review-post-modal";
+import { useFollowRefresh } from "@/features/social/useFollowRefresh";
+
+import type { ReviewPostProps } from "@/features/social/review-post-types";
+export type { ReviewPostProps } from "@/features/social/review-post-types";
+import { Byline } from "@/features/social/ReviewPostByline";
+import { ReviewPostDialog } from "@/features/social/ReviewPostDialog";
+import { useReviewInteractionHost } from "@/features/social/useReviewInteractionHost";
+import { mediaTypeLabel } from "@/features/social/media-type-label";
 const labels = {
   en: {
     more: "Read more",
@@ -62,76 +51,6 @@ const labels = {
     open: "Abrir reseña",
   },
 };
-export type ReviewPostProps = {
-  reviewId: string;
-  tmdbId: number;
-  placement?: "title";
-  mediaType?: "movie" | "tv";
-  locale: string;
-  author: { name: string; href?: string; avatarUrl?: string | null };
-  authorId?: string;
-  viewerId?: string | null;
-  followed?: boolean;
-  date: string;
-  title: string;
-  year?: string | number | null;
-  rating?: number | null;
-  text: string;
-  content?: unknown;
-  titleHref: string;
-  backdropUrl?: string | null;
-  posterUrl?: string | null;
-  trailerUrl?: string | null;
-  interaction?: ReactNode;
-};
-
-function Byline({
-  author,
-  date,
-  follow,
-  stackedDate = false,
-}: Pick<ReviewPostProps, "author" | "date"> & {
-  follow?: ReactNode;
-  stackedDate?: boolean;
-}) {
-  const initials = author.name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase();
-  return (
-    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <Avatar>
-          <AvatarImage src={author.avatarUrl ?? undefined} alt="" />
-          <AvatarFallback className="bg-avatar text-xs text-foreground">
-            {initials}
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0 text-sm">
-          <strong>
-            {author.href ? (
-              <Link href={author.href} className="hover:text-primary">
-                {author.name}
-              </Link>
-            ) : (
-              author.name
-            )}
-          </strong>
-          {follow}
-          {stackedDate && (
-            <time className="block text-xs text-subtle">{date}</time>
-          )}
-        </div>
-      </div>
-      {!stackedDate && (
-        <time className="shrink-0 text-right text-xs text-subtle">{date}</time>
-      )}
-    </div>
-  );
-}
 
 function Heading({
   title,
@@ -151,16 +70,7 @@ function Heading({
   | "mediaType"
   | "locale"
 >) {
-  const meta =
-    mediaType === "tv"
-      ? locale === "en"
-        ? "Series"
-        : "Série"
-      : locale === "en"
-        ? "Film"
-        : locale === "es"
-          ? "Película"
-          : "Filme";
+  const meta = mediaTypeLabel(mediaType || "movie", locale);
   return (
     <div className="mb-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
       {placement !== "title" && (
@@ -191,7 +101,6 @@ export function ReviewPost(props: ReviewPostProps) {
     date,
     text,
     title,
-    titleHref,
     backdropUrl,
     posterUrl,
     trailerUrl,
@@ -207,13 +116,12 @@ export function ReviewPost(props: ReviewPostProps) {
     (url) => url && !failedArtwork.includes(url),
   );
   const copyRef = useRef<HTMLDivElement>(null);
-  const inlineHost = useRef<HTMLDivElement>(null);
-  const modalHost = useRef<HTMLDivElement>(null);
   const modalContent = useRef<HTMLDivElement>(null);
   const modalEditorGuard = useRef<(() => boolean) | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const card = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
+  useFollowRefresh(open);
   const communityEditor = useCommunityEditor();
   const editingThisCard =
     !!communityEditor?.editingTrigger &&
@@ -221,20 +129,9 @@ export function ReviewPost(props: ReviewPostProps) {
   const [mode, setMode] = useState<"read" | "discussion">("read");
   const [overflow, setOverflow] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [interactionContainer, setInteractionContainer] =
-    useState<HTMLDivElement | null>(null);
+  const { inlineHost, attachModal, restoreInline, interactionContainer } =
+    useReviewInteractionHost(open);
 
-  // The portal host must be created after hydration because it is a browser DOM node.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setInteractionContainer(document.createElement("div"));
-  }, []);
-  useLayoutEffect(() => {
-    if (!interactionContainer) return;
-    const host = open ? modalHost.current : inlineHost.current;
-    if (host && interactionContainer.parentNode !== host)
-      host.appendChild(interactionContainer);
-  }, [open, interactionContainer]);
   useEffect(() => {
     const node = copyRef.current;
     if (!node) return;
@@ -265,8 +162,7 @@ export function ReviewPost(props: ReviewPostProps) {
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !requestClose()) return;
-        if (!nextOpen && interactionContainer && inlineHost.current)
-          inlineHost.current.appendChild(interactionContainer);
+        if (!nextOpen) restoreInline();
         setOpen(nextOpen);
       }}
     >
@@ -432,18 +328,7 @@ export function ReviewPost(props: ReviewPostProps) {
         {props.placement === "title" && !open && (
           <CommunityCardEditor reviewId={props.reviewId} />
         )}
-        <div
-          ref={(node) => {
-            inlineHost.current = node;
-            if (
-              node &&
-              !open &&
-              interactionContainer &&
-              interactionContainer.parentNode !== node
-            )
-              node.appendChild(interactionContainer);
-          }}
-        />
+        <div ref={inlineHost} />
       </article>
       {interactionContainer &&
         createPortal(
@@ -464,177 +349,22 @@ export function ReviewPost(props: ReviewPostProps) {
           </ReviewPostModal.Provider>,
           interactionContainer,
         )}
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/85" />
-        <Dialog.Content
-          ref={modalContent}
-          data-review-dialog={props.reviewId}
-          aria-describedby={undefined}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            (opener.current?.isConnected
-              ? opener.current
-              : card.current
-            )?.focus();
-          }}
-          className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100dvh-26px)] w-[min(760px,calc(100%-24px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-xl focus:outline-none"
-        >
-          <Dialog.Title className="sr-only">
-            {t.full}: {title}
-          </Dialog.Title>
-          <Dialog.Close
-            aria-label={t.close}
-            className="absolute top-3 right-3 z-10 grid size-10 place-items-center rounded-md border border-border bg-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
-          >
-            <X size={20} />
-          </Dialog.Close>
-          <div className="max-h-[min(calc(100dvh-26px),760px)] overflow-auto overscroll-contain">
-            <Link
-              href={titleReviewHref(titleHref, props.reviewId)}
-              aria-label={`${t.title}: ${title}`}
-              onNavigate={(event) => {
-                if (!requestClose()) {
-                  event.preventDefault();
-                  return;
-                }
-                if (props.placement === "title") {
-                  if (interactionContainer && inlineHost.current)
-                    inlineHost.current.appendChild(interactionContainer);
-                  setOpen(false);
-                }
-              }}
-              className="relative flex min-h-[clamp(142px,28vw,245px)] items-end overflow-hidden bg-secondary p-[clamp(14px,3vw,24px)]"
-            >
-              {artwork && (
-                <Image
-                  src={artwork}
-                  alt=""
-                  fill
-                  unoptimized
-                  sizes="(max-width: 760px) 95vw, 760px"
-                  onError={() =>
-                    setFailedArtwork((failed) => [...failed, artwork])
-                  }
-                  className={
-                    artwork === backdropUrl ? "object-cover" : "object-contain"
-                  }
-                />
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/95 to-transparent" />
-              <div className="relative">
-                <p className="text-xs font-bold uppercase tracking-widest text-primary">
-                  {props.mediaType === "tv"
-                    ? lang === "en"
-                      ? "Series"
-                      : "Série"
-                    : lang === "en"
-                      ? "Film"
-                      : lang === "es"
-                        ? "Película"
-                        : "Filme"}
-                  {props.year ? ` · ${props.year}` : ""}
-                </p>
-                <p className="font-display text-[clamp(28px,4vw,42px)] font-bold">
-                  {title}
-                </p>
-              </div>
-            </Link>
-            {props.mediaType && (
-              <TitleReviewContext
-                editorGuardRef={modalEditorGuard}
-                locale={props.locale}
-                mediaType={props.mediaType}
-                tmdbId={props.tmdbId}
-                reviewId={props.reviewId}
-                titleHref={titleHref}
-                reuseEditor={
-                  props.placement === "title" && props.authorId
-                    ? { authorId: props.authorId, followed: !!props.followed }
-                    : undefined
-                }
-                selected={(own, data) => (
-                  <>
-                    <div>
-                      <Byline
-                        author={author}
-                        date={date}
-                        follow={
-                          data?.selectedAuthorId ? (
-                            <FollowReviewAuthor
-                              authorId={data.selectedAuthorId}
-                              userId={data.userId}
-                              followed={data.followed.includes(
-                                data.selectedAuthorId,
-                              )}
-                              locale={props.locale}
-                            />
-                          ) : null
-                        }
-                      />
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      {(own?.id === props.reviewId
-                        ? own.rating
-                        : props.rating) != null && (
-                        <FilmgramRating
-                          value={
-                            (own?.id === props.reviewId
-                              ? own.rating
-                              : props.rating)!
-                          }
-                          locale={props.locale}
-                        />
-                      )}
-                      <CommunityEditControl reviewId={props.reviewId} />
-                    </div>
-                    <ReviewRichText
-                      content={
-                        own?.id === props.reviewId
-                          ? own.body_document
-                          : props.content
-                      }
-                      fallback={
-                        (own?.id === props.reviewId ? own.body : text) || ""
-                      }
-                      locale={props.locale}
-                      className="mt-3 text-sm leading-[1.55]"
-                    />
-                    {!reviewYoutubeId(
-                      own?.id === props.reviewId
-                        ? own.body_document
-                        : props.content,
-                    ) &&
-                      (own?.id === props.reviewId
-                        ? own.youtube_video_id
-                        : trailerUrl) && (
-                        <ReviewVideo
-                          url={
-                            own?.id === props.reviewId
-                              ? `https://www.youtube.com/watch?v=${own.youtube_video_id}`
-                              : trailerUrl!
-                          }
-                          locale={props.locale}
-                        />
-                      )}
-                    {open && <CommunityCardEditor reviewId={props.reviewId} />}
-                    <div
-                      ref={(node) => {
-                        modalHost.current = node;
-                        if (
-                          node &&
-                          interactionContainer &&
-                          interactionContainer.parentNode !== node
-                        )
-                          node.appendChild(interactionContainer);
-                      }}
-                    />
-                  </>
-                )}
-              />
-            )}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
+      <ReviewPostDialog
+        props={props}
+        t={t}
+        lang={lang}
+        artwork={artwork}
+        setFailedArtwork={setFailedArtwork}
+        modalContent={modalContent}
+        modalEditorGuard={modalEditorGuard}
+        opener={opener}
+        card={card}
+        requestClose={requestClose}
+        restoreInline={restoreInline}
+        attachModal={attachModal}
+        setOpen={setOpen}
+        open={open}
+      />
     </Dialog.Root>
   );
 }

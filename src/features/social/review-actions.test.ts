@@ -23,7 +23,10 @@ function form(id?: string) {
   value.set("tmdb_id", "42");
   value.set("rating", "0");
   value.set("body", "A review");
-  if (id) value.set("review_id", id);
+  if (id) {
+    value.set("review_id", id);
+    value.set("expected_updated_at", "2026-01-01T00:00:00Z");
+  }
   return value;
 }
 
@@ -56,17 +59,44 @@ describe("review writes", () => {
       ["user_id", "owner"],
       ["media_type", "movie"],
       ["tmdb_id", 42],
+      ["updated_at", "2026-01-01T00:00:00Z"],
     ]);
     expect(insert).not.toHaveBeenCalled();
     maybeSingle.mockResolvedValue({ data: null, error: null });
-    await expect(submitReviewFromModal(form("missing"))).rejects.toThrow(
-      "Review not found",
+    await expect(submitReviewFromModal(form("missing"))).resolves.toEqual({
+      conflict: true,
+    });
+  });
+  it("rejects the second of two edits started from the same version", async () => {
+    const firstTab = form("review");
+    const secondTab = form("review");
+    maybeSingle.mockResolvedValueOnce({ data: { id: "review" }, error: null });
+    maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(submitReviewFromModal(firstTab)).resolves.toEqual({
+      conflict: false,
+    });
+    await expect(submitReviewFromModal(secondTab)).resolves.toEqual({
+      conflict: true,
+    });
+    expect(eq.mock.calls.filter(([column]) => column === "updated_at")).toEqual(
+      [
+        ["updated_at", "2026-01-01T00:00:00Z"],
+        ["updated_at", "2026-01-01T00:00:00Z"],
+      ],
     );
+  });
+  it("never updates a restored draft without its original version", async () => {
+    const draft = form("review");
+    draft.delete("expected_updated_at");
+    await expect(submitReviewFromModal(draft)).resolves.toEqual({
+      conflict: true,
+    });
+    expect(update).not.toHaveBeenCalled();
   });
   it("does not overwrite an existing review when insertion conflicts", async () => {
     insert.mockResolvedValue({ error: { code: "23505" } });
-    await expect(submitReviewFromModal(form())).rejects.toEqual({
-      code: "23505",
+    await expect(submitReviewFromModal(form())).resolves.toEqual({
+      conflict: true,
     });
     expect(update).not.toHaveBeenCalled();
   });

@@ -1,13 +1,20 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
-import { RichReviewEditor } from "./RichReviewEditor";
+import { RichReviewEditor, overflowLegacyVideo } from "./RichReviewEditor";
 import { parseReviewContent } from "./review-content";
 import { FilmgramRatingPicker } from "@/components/FilmgramRating";
 import { messages } from "@/i18n/messages";
-import { submitReviewFromModal } from "./actions";
-import { signIn } from "@/features/auth/actions";
+import { loadOwnReviewVersion, submitReviewFromModal } from "./actions";
+import { SignInPanel } from "@/features/auth/SignInPanel";
 import { Dialog } from "radix-ui";
 import { Pencil, Trash2 } from "lucide-react";
 import { deleteOwnReview } from "./delete-own-review";
@@ -166,8 +173,12 @@ export function CommunityCardEditor({ reviewId }: { reviewId: string }) {
 
 export function CommunityEditor() {
   const ctx = useCommunityEditor();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"conflict" | "failed" | null>(null);
+  const baseVersion = useRef<string | null>(null);
+  const baseReviewId = useRef<string | null>(null);
+  const rebased = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [legacyVideo, setLegacyVideo] = useState<string | null>(null);
   const [document, setDocument] =
     useState<Parameters<typeof RichReviewEditor>[0]["document"]>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -179,6 +190,8 @@ export function CommunityEditor() {
         rating: string;
         document: Parameters<typeof RichReviewEditor>[0]["document"];
         reviewId: string | null;
+        expectedUpdatedAt?: string | null;
+        legacyVideo?: string | null;
       }
     | null
     | undefined
@@ -188,19 +201,35 @@ export function CommunityEditor() {
   const type = ctx?.mediaType;
   const titleId = ctx?.tmdbId;
   const ownId = ctx?.own?.id;
+  const readOwnAtOpen = useEffectEvent(() => ctx?.own);
   useEffect(() => {
     if (!trigger || !type || titleId == null) return;
+    const original = readOwnAtOpen();
     let draft = null;
     try {
       const value = sessionStorage.getItem(
         draftKey(user || null, type, titleId),
       );
       const saved = value ? JSON.parse(value) : null;
-      if (saved && saved.reviewId === (ownId || null)) draft = saved;
+      if (saved && typeof saved === "object" && "reviewId" in saved)
+        draft = saved;
     } catch {}
-    restored.current = !!draft;
-    // Load browser-only session data after hydration and before mounting the editor.
+    baseVersion.current = draft
+      ? (draft.expectedUpdatedAt ?? null)
+      : (original?.updated_at ?? null);
+    baseReviewId.current = draft ? (draft.reviewId ?? null) : (ownId ?? null);
+    // Restore the browser-only draft before mounting the editor.
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLegacyVideo(
+      draft
+        ? (draft.legacyVideo ?? null)
+        : overflowLegacyVideo(
+            parseReviewContent(original?.body_document),
+            original?.youtube_video_id ?? null,
+          ),
+    );
+    rebased.current = false;
+    restored.current = !!draft;
     setRestoredDraft(draft);
   }, [trigger, user, type, titleId, ownId]);
   useEffect(() => {
@@ -306,25 +335,7 @@ export function CommunityEditor() {
   const t = messages(locale);
   if (!userId)
     return (
-      <form
-        action={signIn}
-        onSubmit={(event) => {
-          if (!window.location.pathname.includes("/title/")) return;
-          const input = event.currentTarget.elements.namedItem(
-            "next",
-          ) as HTMLInputElement | null;
-          if (input)
-            input.value =
-              window.location.pathname +
-              window.location.search +
-              window.location.hash;
-        }}
-      >
-        <input type="hidden" name="next" value={next} />
-        <Button type="submit" variant="outline">
-          {t.signInPrompt}
-        </Button>
-      </form>
+      <SignInPanel locale={locale} next={next} context="title-review" compact />
     );
   return (
     <form
@@ -346,10 +357,37 @@ export function CommunityEditor() {
         if (saving) return;
         const form = new FormData(event.currentTarget);
         form.set("body_document", JSON.stringify(document));
+        if (legacyVideo)
+          form.set("youtube", `https://www.youtube.com/watch?v=${legacyVideo}`);
+        if (baseReviewId.current) form.set("review_id", baseReviewId.current);
+        else form.delete("review_id");
+        form.set("expected_updated_at", baseVersion.current ?? "");
         setSaving(true);
-        setError(false);
+        setError(null);
         try {
-          await submitReviewFromModal(form);
+          const result =
+            restoredDraft &&
+            !rebased.current &&
+            baseReviewId.current !== (own?.id ?? null)
+              ? { conflict: true }
+              : await submitReviewFromModal(form);
+          if (result.conflict) {
+            try {
+              sessionStorage.setItem(
+                draftKey(userId, mediaType, tmdbId),
+                JSON.stringify({
+                  rating: String(form.get("rating") ?? ""),
+                  document,
+                  reviewId: baseReviewId.current,
+                  expectedUpdatedAt: baseVersion.current,
+                  legacyVideo,
+                }),
+              );
+            } catch {}
+            restored.current = true;
+            setError("conflict");
+            return;
+          }
           try {
             sessionStorage.removeItem(draftKey(userId, mediaType, tmdbId));
           } catch {}
@@ -358,7 +396,7 @@ export function CommunityEditor() {
           setEditingTrigger(null);
           await refresh().catch(() => {});
         } catch {
-          setError(true);
+          setError("failed");
         } finally {
           setSaving(false);
         }
@@ -389,13 +427,14 @@ export function CommunityEditor() {
             JSON.stringify({
               rating,
               document: JSON.parse(documentRef.current),
-              reviewId: own?.id || null,
+              reviewId: baseReviewId.current,
+              expectedUpdatedAt: baseVersion.current,
+              legacyVideo,
             }),
           );
         } catch {}
       }}
     >
-      {own && <input type="hidden" name="review_id" value={own.id} />}
       <input type="hidden" name="media_type" value={mediaType} />
       <input type="hidden" name="tmdb_id" value={tmdbId} />
       <fieldset className="space-y-2 text-sm font-bold">
@@ -415,7 +454,9 @@ export function CommunityEditor() {
           document={
             restoredDraft?.document ?? parseReviewContent(own?.body_document)
           }
-          video={own?.youtube_video_id || null}
+          video={
+            restoredDraft || legacyVideo ? null : own?.youtube_video_id || null
+          }
           onChange={(value) => {
             const serialized = JSON.stringify(value);
             if (initialDocument.current === null) {
@@ -442,7 +483,9 @@ export function CommunityEditor() {
                   JSON.stringify({
                     rating,
                     document: value,
-                    reviewId: own?.id || null,
+                    reviewId: baseReviewId.current,
+                    expectedUpdatedAt: baseVersion.current,
+                    legacyVideo,
                   }),
                 );
               } catch {}
@@ -454,6 +497,46 @@ export function CommunityEditor() {
           }}
         />
       </div>
+      {legacyVideo && (
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span>
+            {locale === "pt-BR"
+              ? "Vídeo anexado"
+              : locale === "es"
+                ? "Vídeo adjunto"
+                : "Attached video"}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setLegacyVideo(null);
+              restored.current = true;
+              const rating = formRef.current
+                ? String(new FormData(formRef.current).get("rating") ?? "")
+                : "";
+              try {
+                sessionStorage.setItem(
+                  draftKey(userId, mediaType, tmdbId),
+                  JSON.stringify({
+                    rating,
+                    document,
+                    reviewId: baseReviewId.current,
+                    expectedUpdatedAt: baseVersion.current,
+                    legacyVideo: null,
+                  }),
+                );
+              } catch {}
+            }}
+          >
+            {locale === "pt-BR"
+              ? "Remover vídeo"
+              : locale === "es"
+                ? "Quitar vídeo"
+                : "Remove video"}
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"
@@ -468,13 +551,70 @@ export function CommunityEditor() {
         </Button>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {locale === "pt-BR"
-            ? "Não foi possível salvar. Tente novamente."
-            : locale === "es"
-              ? "No se pudo guardar. Inténtalo de nuevo."
-              : "Could not save. Please try again."}
-        </p>
+        <div role="alert" className="space-y-2 text-sm text-destructive">
+          <p>
+            {error === "conflict"
+              ? locale === "pt-BR"
+                ? "Esta resenha mudou em outra sessão. Seu rascunho foi preservado. Para substituir a versão atual, confirme abaixo e publique novamente."
+                : locale === "es"
+                  ? "Esta reseña cambió en otra sesión. Se conservó tu borrador. Para reemplazar la versión actual, confirma abajo y publica de nuevo."
+                  : "This review changed in another session. Your draft was preserved. To replace the current version, confirm below and publish again."
+              : locale === "pt-BR"
+                ? "Não foi possível salvar. Tente novamente."
+                : locale === "es"
+                  ? "No se pudo guardar. Inténtalo de nuevo."
+                  : "Could not save. Please try again."}
+          </p>
+          {error === "conflict" && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  const current = await loadOwnReviewVersion(mediaType, tmdbId);
+                  rebased.current = true;
+                  baseReviewId.current = current?.id ?? null;
+                  baseVersion.current = current?.updated_at ?? null;
+                  const rating = formRef.current
+                    ? String(new FormData(formRef.current).get("rating") ?? "")
+                    : "";
+                  try {
+                    sessionStorage.setItem(
+                      draftKey(userId, mediaType, tmdbId),
+                      JSON.stringify({
+                        rating,
+                        document,
+                        reviewId: baseReviewId.current,
+                        expectedUpdatedAt: baseVersion.current,
+                        legacyVideo,
+                      }),
+                    );
+                  } catch {}
+                  setRestoredDraft({
+                    rating,
+                    document,
+                    reviewId: baseReviewId.current,
+                    expectedUpdatedAt: baseVersion.current,
+                    legacyVideo,
+                  });
+                  setError(null);
+                } catch {
+                  setError("failed");
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              {locale === "pt-BR"
+                ? "Usar meu rascunho sobre a versão atual"
+                : locale === "es"
+                  ? "Usar mi borrador sobre la versión actual"
+                  : "Use my draft over the current version"}
+            </Button>
+          )}
+        </div>
       )}
     </form>
   );

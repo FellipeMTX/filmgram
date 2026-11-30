@@ -29,7 +29,7 @@ do not move data access or secrets into them. Preserve form field names, hidden 
 required/default values and explicit submit types. Native checkbox submission must omit
 `is_public` when unchecked because the server action uses `FormData.has`.
 
-Hero autoplay measures 6000ms of active time. Hover, focus, hidden pages and reduced-motion preference suspend progression.
+Hero autoplay measures 6000ms of active time. The Pause control keeps the banner stopped when focus moves to another part of the page. Hover, focus, hidden pages and the reduced-motion preference also suspend progression.
 Manual slide selection resets progress. The dot controls are siblings of the banner link,
 and the synopsis uses the available width with justified text.
 
@@ -87,7 +87,7 @@ filmography with an upcoming label. The mobile layout keeps the portrait visible
 the biography at full content width.
 
 Professional ratings and reviews are public on the professional profile. A signed-in account
-can save one rating from 1 to 5 per professional, with optional text and up to ten related works;
+can save one rating from 0 to 10 per professional, with optional text and up to ten related works;
 the profile shows the average and total across all ratings, independently of the review page.
 Editing and deleting require ownership. Professional reviews do not appear in the following
 feed or account profile in this release.

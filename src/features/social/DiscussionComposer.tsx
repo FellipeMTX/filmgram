@@ -1,4 +1,4 @@
-import { signIn } from "@/features/auth/actions";
+import { SignInPanel } from "@/features/auth/SignInPanel";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { labels } from "./discussion-labels";
@@ -94,27 +94,11 @@ export function DiscussionComposer({
       </div>
     </div>
   ) : (
-    <form
-      action={signIn}
-      onSubmit={(event) => {
-        const url = new URL(window.location.href);
-        if (pathname.includes("/title/"))
-          url.searchParams.set("review", reviewId);
-        const input = event.currentTarget.elements.namedItem(
-          "next",
-        ) as HTMLInputElement | null;
-        if (input)
-          input.value = url.pathname + url.search + `#review-${reviewId}`;
-      }}
-    >
-      <input
-        type="hidden"
-        name="next"
-        value={`${nextPath}#review-${reviewId}`}
-      />
-      <Button type="submit" size="sm" variant="outline">
-        {l.login}
-      </Button>
-    </form>
+    <SignInPanel
+      locale={pathname.split("/")[1] || "en"}
+      next={`${nextPath}${pathname.includes("/title/") ? `?review=${encodeURIComponent(reviewId)}` : ""}#review-${reviewId}`}
+      context="title-review"
+      compact
+    />
   );
 }

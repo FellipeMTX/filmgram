@@ -1,7 +1,7 @@
 import { movieReviewId } from "@/features/catalog/movie-section-links";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname } from "next/navigation";
-import { useReviewPostModal } from "@/components/ReviewPost";
+import { useReviewPostModal } from "./review-post-modal";
 import {
   createReviewComment,
   setReviewLike,
@@ -38,38 +38,6 @@ export function useReviewDiscussion({
   const [liked, setLiked] = useState(initialLiked),
     [count, setCount] = useState(initialCount);
   const [commentCount, setCommentCount] = useState(initialCommentCount);
-  const attemptRef = useRef<{ fingerprint: string; id: string } | null>(null);
-  useEffect(() => {
-    const receive = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{
-          reviewId: string;
-          count?: number;
-          liked?: boolean;
-          commentCount?: number;
-        }>
-      ).detail;
-      if (!detail || detail.reviewId !== reviewId) return;
-      if (detail.count !== undefined) setCount(detail.count);
-      if (detail.liked !== undefined) setLiked(detail.liked);
-      if (detail.commentCount !== undefined)
-        setCommentCount(detail.commentCount);
-    };
-    window.addEventListener("filmgram-review-change", receive);
-    return () => window.removeEventListener("filmgram-review-change", receive);
-  }, [reviewId]);
-  const publishChange = (change: {
-    count?: number;
-    liked?: boolean;
-    commentCount?: number;
-  }) =>
-    window.dispatchEvent(
-      new CustomEvent("filmgram-review-change", {
-        detail: { reviewId, ...change },
-      }),
-    );
-  const [comments, setComments] = useState<ReviewComment[]>([]),
-    [next, setNext] = useState<Cursor>(null);
   const [draft, setDraft] = useState(""),
     [replyTo, setReplyTo] = useState<ReviewComment | null>(null);
   const mentionPrefix = replyTo?.profile?.handle
@@ -79,6 +47,92 @@ export function useReviewDiscussion({
     mentionPrefix && draft.startsWith(mentionPrefix)
       ? draft.slice(mentionPrefix.length)
       : draft;
+  const attemptRef = useRef<{ fingerprint: string; id: string } | null>(null);
+  const commentLikes = useRef(
+    new Map<string, { count: number; liked: boolean }>(),
+  );
+  const changedComments = useRef(
+    new Map<string, { row: ReviewComment; added: boolean }>(),
+  );
+  function applyCommentChanges(rows: ReviewComment[]) {
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const { row, added } of changedComments.current.values()) {
+      if (added || byId.has(row.id)) byId.set(row.id, row);
+    }
+    return [...byId.values()]
+      .map((row) => {
+        const like = commentLikes.current.get(row.id);
+        return {
+          ...row,
+          ...(like ? { likeCount: like.count, liked: like.liked } : {}),
+          ...(row.parentId &&
+          changedComments.current.get(row.parentId)?.row.deletedAt
+            ? { replyToHandle: null }
+            : {}),
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+      );
+  }
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          reviewId: string;
+          count?: number;
+          liked?: boolean;
+          commentCount?: number;
+          comment?: ReviewComment;
+          newComment?: boolean;
+          commentLike?: { id: string; count: number; liked: boolean };
+        }>
+      ).detail;
+      if (!detail || detail.reviewId !== reviewId) return;
+      if (detail.count !== undefined) setCount(detail.count);
+      if (detail.liked !== undefined) setLiked(detail.liked);
+      if (detail.commentCount !== undefined)
+        setCommentCount(detail.commentCount);
+      if (detail.commentLike) {
+        commentLikes.current.set(detail.commentLike.id, detail.commentLike);
+        setComments((rows) => applyCommentChanges(rows));
+      }
+      if (detail.comment) {
+        const previous = changedComments.current.get(detail.comment.id);
+        changedComments.current.set(detail.comment.id, {
+          row: detail.comment,
+          added: !!detail.newComment || !!previous?.added,
+        });
+        setComments((rows) => applyCommentChanges(rows));
+        if (detail.comment.deletedAt && replyTo?.id === detail.comment.id) {
+          setDraft((value) =>
+            mentionPrefix && value.startsWith(mentionPrefix)
+              ? value.slice(mentionPrefix.length)
+              : value,
+          );
+          setReplyTo(null);
+        }
+      }
+    };
+    window.addEventListener("filmgram-review-change", receive);
+    return () => window.removeEventListener("filmgram-review-change", receive);
+  }, [reviewId, replyTo, mentionPrefix]);
+  const publishChange = (change: {
+    count?: number;
+    liked?: boolean;
+    commentCount?: number;
+    comment?: ReviewComment;
+    newComment?: boolean;
+    commentLike?: { id: string; count: number; liked: boolean };
+  }) =>
+    window.dispatchEvent(
+      new CustomEvent("filmgram-review-change", {
+        detail: { reviewId, ...change },
+      }),
+    );
+  const [comments, setComments] = useState<ReviewComment[]>([]),
+    [next, setNext] = useState<Cursor>(null);
   const [editing, setEditing] = useState<string | null>(null),
     [editBody, setEditBody] = useState("");
   const [error, setError] = useState(false),
@@ -110,7 +164,7 @@ export function useReviewDiscussion({
           if (!active || !isLocationTarget()) return;
           openedForLocation = true;
           setOpen(true);
-          setComments(page.comments);
+          setComments(applyCommentChanges(page.comments));
           setNext(page.nextCursor);
           setLoaded(true);
         })
@@ -136,7 +190,7 @@ export function useReviewDiscussion({
     loadReviewComments(reviewId)
       .then((page) => {
         if (active) {
-          setComments(page.comments);
+          setComments(applyCommentChanges(page.comments));
           setNext(page.nextCursor);
           setLoaded(true);
         }
@@ -163,7 +217,9 @@ export function useReviewDiscussion({
   async function load(cursor?: Cursor) {
     const page = await loadReviewComments(reviewId, cursor || undefined);
     setComments((prev) =>
-      cursor ? mergeComments(prev, page.comments) : page.comments,
+      applyCommentChanges(
+        cursor ? mergeComments(prev, page.comments) : page.comments,
+      ),
     );
     setNext(page.nextCursor);
     setLoaded(true);
@@ -186,10 +242,6 @@ export function useReviewDiscussion({
           : item,
       ),
     );
-    if (row.deletedAt && replyTo?.id === row.id) {
-      setDraft(commentBody);
-      setReplyTo(null);
-    }
   }
   function actionForm(extra: Record<string, string>) {
     const f = new FormData();
@@ -221,7 +273,11 @@ export function useReviewDiscussion({
       );
       attemptRef.current = null;
       mergeComment(result.comment);
-      publishChange({ commentCount: result.commentCount });
+      publishChange({
+        commentCount: result.commentCount,
+        comment: result.comment,
+        newComment: true,
+      });
       setDraft("");
       setReplyTo(null);
     });
@@ -237,11 +293,11 @@ export function useReviewDiscussion({
   }
   function saveComment(c: ReviewComment) {
     run(async () => {
-      mergeComment(
-        await updateReviewComment(
-          actionForm({ comment_id: c.id, body: editBody }),
-        ),
+      const comment = await updateReviewComment(
+        actionForm({ comment_id: c.id, body: editBody }),
       );
+      mergeComment(comment);
+      publishChange({ comment });
       setEditing(null);
     });
   }
@@ -251,7 +307,10 @@ export function useReviewDiscussion({
         actionForm({ comment_id: c.id }),
       );
       mergeComment(result.comment);
-      publishChange({ commentCount: result.commentCount });
+      publishChange({
+        commentCount: result.commentCount,
+        comment: result.comment,
+      });
     });
   }
   function toggleCommentLike(c: ReviewComment) {
@@ -259,13 +318,9 @@ export function useReviewDiscussion({
       const summary = await setReviewCommentLike(
         actionForm({ comment_id: c.id, liked: String(!c.liked) }),
       );
-      setComments((previous) =>
-        previous.map((item) =>
-          item.id === c.id
-            ? { ...item, likeCount: summary.count, liked: summary.liked }
-            : item,
-        ),
-      );
+      publishChange({
+        commentLike: { id: c.id, count: summary.count, liked: summary.liked },
+      });
     });
   }
   return {

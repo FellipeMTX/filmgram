@@ -42,7 +42,7 @@ test("header keeps its selected flag and centers desktop navigation", async ({
   }
 });
 
-test("hero shows progress, changes slides on click, and has no pause control", async ({
+test("hero shows progress, changes slides and stays paused after losing focus", async ({
   page,
 }) => {
   await page.clock.install();
@@ -58,9 +58,8 @@ test("hero shows progress, changes slides on click, and has no pause control", a
     hero.getByRole("button", { name: "Previous titles" }),
   ).toHaveCount(0);
   await expect(hero.getByText("View details", { exact: true })).toHaveCount(0);
-  await expect(
-    hero.getByRole("button", { name: /Pause highlights|Play highlights/ }),
-  ).toHaveCount(0);
+  const pause = hero.getByRole("button", { name: "Pause highlights" });
+  await expect(pause).toBeVisible();
   // Freeze elapsed wall time before measuring the six-second cycle.
   await page.clock.pauseAt(
     new Date((await page.evaluate(() => Date.now())) + 100),
@@ -81,6 +80,11 @@ test("hero shows progress, changes slides on click, and has no pause control", a
   const originalHref = await hero.getByRole("link").getAttribute("href");
   const third = hero.getByRole("button", { name: "Show highlight 3 of 5" });
   await third.click();
+  await expect(third).toHaveAttribute("aria-current", "true");
+  await pause.click();
+  await hero.getByRole("button", { name: "Play highlights" }).blur();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(7000);
   await expect(third).toHaveAttribute("aria-current", "true");
   await expect(hero.getByRole("link")).not.toHaveAttribute(
     "href",

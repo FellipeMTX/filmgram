@@ -19,7 +19,11 @@ export async function getProfilePageData(
   locale: string,
   q: Search,
 ) {
-  let query = db.from("profiles").select("id,handle,display_name,avatar_url");
+  let query = db
+    .from("profiles")
+    .select(
+      "id,handle,display_name,avatar_url,followers:follows!follows_following_id_fkey(count),following:follows!follows_follower_id_fkey(count)",
+    );
   query =
     username === "me" ? query.eq("id", userId!) : query.eq("handle", username);
   const { data: profile, error: profileError } = await query.maybeSingle();
@@ -37,9 +41,8 @@ export async function getProfilePageData(
     Math.min(834, Number.parseInt(q.page || "1", 10) || 1),
   );
   const pageSize = 12;
-  const [statsResult, followResult, dashboard] = await Promise.all([
-    db.rpc("profile_stats", { p_profile_id: profile.id }),
-    userId
+  const [followResult, dashboard] = await Promise.all([
+    userId && !own
       ? db
           .from("follows")
           .select("follower_id")
@@ -51,11 +54,7 @@ export async function getProfilePageData(
       ? getPrivateProfileDashboard(period, locale)
       : Promise.resolve(null),
   ]);
-  if (statsResult.error || followResult.error)
-    throw new Error("Profile data unavailable");
-  const stats = Array.isArray(statsResult.data)
-    ? statsResult.data[0]
-    : statsResult.data;
+  if (followResult.error) throw followResult.error;
   const history = dashboard?.history || [];
   const liked = dashboard?.liked || [];
   let collectionPage =
@@ -168,7 +167,6 @@ export async function getProfilePageData(
     period,
     tab,
     type,
-    stats,
     followed: !!followResult.data,
     dashboard,
     history,

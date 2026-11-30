@@ -21,16 +21,25 @@ test("missing titles and unmatched routes use the localized 404", async ({
   }
 });
 
-test("a malformed playlist URL keeps the playlist return action", async ({
+test("missing playlists retain locale and return action on direct access", async ({
   page,
 }) => {
-  const response = await page.goto("/en/playlists/not-a-uuid");
-  expect(response?.status()).toBe(404);
-  await expect(
-    page
-      .getByRole("main")
-      .getByRole("link", { name: "View playlists", exact: true }),
-  ).toHaveAttribute("href", "/en/playlists");
+  for (const [locale, heading, action] of [
+    ["en", "Playlist unavailable", "View playlists"],
+    ["pt-BR", "Playlist indisponível", "Ver playlists"],
+    ["es", "Lista no disponible", "Ver listas"],
+  ]) {
+    for (const id of ["not-a-uuid", "00000000-0000-0000-0000-000000000000"]) {
+      const response = await page.goto(`/${locale}/playlists/${id}`);
+      expect(response?.status()).toBe(404);
+      await expect(
+        page.getByRole("heading", { name: heading, exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("main").getByRole("link", { name: action, exact: true }),
+      ).toHaveAttribute("href", `/${locale}/playlists`);
+    }
+  }
 });
 
 test("uses the branded fallback outside supported locale routes", async ({

@@ -29,7 +29,7 @@ export async function TitleReviews(props: TitleReviewsProps) {
         ? db
             .from("reviews")
             .select(
-              "id,rating,body,body_document,youtube_video_id,user_id,created_at,profiles!reviews_user_id_fkey(display_name,handle,avatar_url)",
+              "id,rating,body,body_document,youtube_video_id,updated_at,user_id,created_at,profiles!reviews_user_id_fkey(display_name,handle,avatar_url)",
             )
             .eq("media_type", props.mediaType || "movie")
             .eq("tmdb_id", props.tmdbId)

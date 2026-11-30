@@ -31,6 +31,11 @@ const copy = {
       "Share your take",
       "Sign in to rate this title and join the conversation.",
     ],
+    favorites: ["Access your saved titles", "Sign in to view your collection."],
+    "person-review": [
+      "Review this person",
+      "Sign in to share your rating and review.",
+    ],
     button: "Sign in with Google",
     or: "or",
     email: "Email",
@@ -54,6 +59,11 @@ const copy = {
     "title-review": [
       "Entre para escrever uma resenha",
       "Avalie o título e compartilhe o que achou com a comunidade.",
+    ],
+    favorites: ["Acesse seus títulos salvos", "Entre para ver sua coleção."],
+    "person-review": [
+      "Avalie este profissional",
+      "Entre para compartilhar sua nota e resenha.",
     ],
     button: "Entrar com Google",
     or: "ou",
@@ -80,6 +90,14 @@ const copy = {
     "title-review": [
       "Comparte tu opinión",
       "Entra para valorar este título y unirte a la conversación.",
+    ],
+    favorites: [
+      "Accede a tus títulos guardados",
+      "Entra para ver tu colección.",
+    ],
+    "person-review": [
+      "Valora a este profesional",
+      "Entra para compartir tu nota y reseña.",
     ],
     button: "Continuar con Google",
     or: "o",
@@ -111,6 +129,8 @@ const { props: mobileCinema } = getImageProps({
 const returnQueryKeys = {
   profile: ["tab", "type", "period", "page"],
   following: [],
+  favorites: ["page"],
+  "person-review": ["type", "activity", "q", "page", "view", "reviewPage"],
   playlists: ["ownPage", "publicPage"],
   "title-review": ["country", "tab", "media", "review"],
 } as const;
@@ -233,7 +253,13 @@ export function SignInPanel({
 }: {
   locale: string;
   next: string;
-  context: "profile" | "following" | "playlists" | "title-review";
+  context:
+    | "profile"
+    | "following"
+    | "playlists"
+    | "title-review"
+    | "favorites"
+    | "person-review";
   compact?: boolean;
   headingLevel?: "h1" | "h2" | "h3";
 }) {
@@ -249,9 +275,20 @@ export function SignInPanel({
   const queryKeys = returnQueryKeys[context];
   const params = new URLSearchParams();
   for (const key of queryKeys) {
-    const value =
-      (sameRoute ? search.get(key) : null) ?? intended.searchParams.get(key);
-    if (value && /^[a-z0-9_-]{1,100}$/i.test(value)) {
+    const explicitReview =
+      context === "title-review" &&
+      key === "review" &&
+      intended.searchParams.has("review");
+    const value = explicitReview
+      ? intended.searchParams.get(key)
+      : ((sameRoute ? search.get(key) : null) ??
+        intended.searchParams.get(key));
+    if (
+      value &&
+      (context === "person-review" && key === "q"
+        ? value.length <= 200
+        : /^[a-z0-9_-]{1,100}$/i.test(value))
+    ) {
       params.set(key, value);
     }
   }
@@ -267,7 +304,7 @@ export function SignInPanel({
     if (input instanceof HTMLInputElement) {
       const hash = window.location.hash;
       input.value =
-        sameRoute && /^#[a-z0-9_-]{1,100}$/i.test(hash)
+        !intended.hash && sameRoute && /^#[a-z0-9_-]{1,100}$/i.test(hash)
           ? returnPath + hash
           : cleanNext;
     }

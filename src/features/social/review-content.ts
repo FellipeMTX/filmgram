@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const REVIEW_CONTENT_MAX_LENGTH = 90000;
+
 export function reviewVideoId(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -83,7 +85,8 @@ export function parseReviewContent(value: unknown): ReviewContent | null {
   const parsed = reviewContentSchema.safeParse(value);
   if (!parsed.success) return null;
   if (
-    new TextEncoder().encode(JSON.stringify(parsed.data)).length > 90000 ||
+    new TextEncoder().encode(JSON.stringify(parsed.data)).length >
+      REVIEW_CONTENT_MAX_LENGTH ||
     Array.from(reviewPlainText(parsed.data)).length > 10000 ||
     parsed.data.blocks.filter((block) => block.type === "youtube").length > 1
   )

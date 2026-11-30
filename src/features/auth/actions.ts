@@ -48,8 +48,17 @@ export async function signInWithEmail(
   }
   redirect(safeReturnPath(text(form, "next")));
 }
-export async function signOut(form: FormData) {
-  const db = await supabase();
-  await db?.auth.signOut();
+export async function signOut(
+  _state: boolean,
+  form: FormData,
+): Promise<boolean> {
+  try {
+    const db = await supabase();
+    if (!db) return true;
+    const { error } = await db.auth.signOut();
+    if (error) return true;
+  } catch {
+    return true;
+  }
   redirect(safeReturnPath(text(form, "next")));
 }

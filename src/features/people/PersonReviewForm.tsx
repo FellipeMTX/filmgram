@@ -1,12 +1,5 @@
 "use client";
-import {
-  useActionState,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useActionState, useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { FilmgramRatingPicker } from "@/components/FilmgramRating";
 import { Textarea } from "@/components/ui/textarea";
@@ -56,7 +49,6 @@ export function PersonReviewForm({
   const version = review?.updatedAt || "";
   const [loadedVersion, setLoadedVersion] = useState(version);
   const [rating, setRating] = useState(review ? String(review.rating) : "");
-  const ratingField = useRef<HTMLInputElement>(null);
   const [body, setBody] = useState(review?.body || "");
   const [latestAction, setLatestAction] = useState<"save" | "delete">("save");
   const [selected, setSelected] = useState<Reference[]>(review?.works || []);
@@ -86,11 +78,6 @@ export function PersonReviewForm({
     setSearch("");
     setConfirm(false);
   }
-  useLayoutEffect(() => {
-    // A form action resets the native select after React applies its value.
-    const select = ratingField.current;
-    if (select && select.value !== rating) select.value = rating;
-  }, [rating, saving, saveState, version]);
   const feedback = latestAction === "save" ? saveState : deleteState;
   const pending = saving || deleting;
   const errors: Record<string, string> = {
@@ -132,7 +119,6 @@ export function PersonReviewForm({
         <fieldset className="space-y-2 font-bold">
           <legend>{t.yourRating}</legend>
           <FilmgramRatingPicker
-            ref={ratingField}
             value={rating}
             onChange={(event) => setRating(event.target.value)}
           />
