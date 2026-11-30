@@ -31,6 +31,9 @@ export function useFollow(
   ) {
     if (pending) return;
     setPending(true);
+    window.dispatchEvent(
+      new CustomEvent("filmgram-follow-pending", { detail: { key } }),
+    );
     setError(false);
     try {
       const actual = await setReviewAuthorFollow(
@@ -45,6 +48,9 @@ export function useFollow(
         }),
       );
     } catch (cause) {
+      window.dispatchEvent(
+        new CustomEvent("filmgram-follow-failed", { detail: { key } }),
+      );
       setError(true);
       throw cause;
     } finally {

@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useRef, useState, useTransition } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { ReviewPost } from "@/components/ReviewPost";
 import { imageUrl } from "@/integrations/tmdb-display";
@@ -47,6 +53,10 @@ export function FollowingFeed({
     [next, setNext] = useState(initial.next);
   const [failed, setFailed] = useState(false),
     [pending, startTransition] = useTransition();
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    generation.current += 1;
+  }, [initial]);
   const focusPost = useRef<string | null>(null),
     feed = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -91,15 +101,22 @@ export function FollowingFeed({
                 ? "Las personas que sigues aún no han publicado reseñas."
                 : "People you follow haven't posted reviews yet."
             : locale === "pt-BR"
-              ? "Explore filmes e séries e siga os autores das resenhas para acompanhar suas publicações aqui."
+              ? "Encontre pessoas e siga seus perfis para acompanhar as resenhas delas aqui."
               : locale === "es"
-                ? "Explora películas y series y sigue a quienes escriben reseñas para ver sus publicaciones aquí."
-                : "Explore films and series and follow review authors to see their posts here."
+                ? "Encuentra personas y sigue sus perfiles para ver sus reseñas aquí."
+                : "Find people and follow their profiles to see their reviews here."
         }
         action={{
-          href: `/${locale}/discover`,
-          label:
-            locale === "pt-BR"
+          href: hasFollowing
+            ? `/${locale}/discover`
+            : `/${locale}/search?kind=profiles`,
+          label: !hasFollowing
+            ? locale === "pt-BR"
+              ? "Encontrar pessoas"
+              : locale === "es"
+                ? "Encontrar personas"
+                : "Find people"
+            : locale === "pt-BR"
               ? "Explorar filmes e séries"
               : locale === "es"
                 ? "Explorar películas y series"
@@ -168,9 +185,11 @@ export function FollowingFeed({
             onClick={(event) => {
               const byKeyboard = event.detail === 0;
               setFailed(false);
+              const requestGeneration = generation.current;
               startTransition(async () => {
                 try {
                   const page = await loadFollowing(locale, next);
+                  if (requestGeneration !== generation.current) return;
                   if (byKeyboard || !page.next)
                     focusPost.current = page.items[0]?.id ?? null;
                   setItems((previous) => [
@@ -181,7 +200,7 @@ export function FollowingFeed({
                   ]);
                   setNext(page.next);
                 } catch {
-                  setFailed(true);
+                  if (requestGeneration === generation.current) setFailed(true);
                 }
               });
             }}

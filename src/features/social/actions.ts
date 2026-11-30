@@ -1,6 +1,7 @@
 "use server";
 import {
   parseReviewContent,
+  REVIEW_CONTENT_MAX_LENGTH,
   reviewPlainText,
   reviewVideoId,
 } from "./review-content";
@@ -33,7 +34,8 @@ export async function submitReviewFromModal(form: FormData) {
   const payload = text(form, "body_document");
   let document = null;
   if (payload) {
-    if (payload.length > 90000) throw new Error("Invalid review content");
+    if (payload.length > REVIEW_CONTENT_MAX_LENGTH)
+      throw new Error("Invalid review content");
     try {
       document = parseReviewContent(JSON.parse(payload));
     } catch {
@@ -46,6 +48,8 @@ export async function submitReviewFromModal(form: FormData) {
   const video = reviewVideoId(videoBlock?.url ?? url);
   if (url && !video) throw new Error("Enter a valid YouTube video URL");
   const reviewId = text(form, "review_id");
+  const expectedUpdatedAt = text(form, "expected_updated_at");
+  if (reviewId && !expectedUpdatedAt) return { conflict: true };
   const values = {
     rating,
     body: (document ? reviewPlainText(document) : text(form, "body")) || null,
@@ -60,12 +64,37 @@ export async function submitReviewFromModal(form: FormData) {
         .eq("user_id", user.id)
         .eq("media_type", media_type)
         .eq("tmdb_id", tmdb_id)
+        .eq("updated_at", expectedUpdatedAt)
         .select("id")
         .maybeSingle()
     : await db
         .from("reviews")
         .insert({ ...values, user_id: user.id, media_type, tmdb_id });
   const { error } = result;
-  if (reviewId && !error && !result.data) throw new Error("Review not found");
+  if (reviewId && !error && !result.data) return { conflict: true };
+  if (error?.code === "23505") return { conflict: true };
   if (error) throw error;
+  return { conflict: false };
+}
+
+export async function loadOwnReviewVersion(
+  mediaType: "movie" | "tv",
+  tmdbId: number,
+) {
+  if (
+    !["movie", "tv"].includes(mediaType) ||
+    !Number.isSafeInteger(tmdbId) ||
+    tmdbId < 1
+  )
+    throw new Error("Invalid title");
+  const { db, user } = await auth();
+  const result = await db
+    .from("reviews")
+    .select("id,updated_at")
+    .eq("user_id", user.id)
+    .eq("media_type", mediaType)
+    .eq("tmdb_id", tmdbId)
+    .maybeSingle();
+  if (result.error) throw result.error;
+  return result.data;
 }

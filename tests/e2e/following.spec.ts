@@ -546,8 +546,8 @@ test("distinguishes a new following list from followed profiles without reviews"
   await page.goto("/pt-BR/following");
   await expect(page.getByText(/você ainda não segue/i)).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Explorar filmes e séries" }),
-  ).toHaveAttribute("href", "/pt-BR/discover");
+    page.getByRole("link", { name: "Encontrar pessoas" }),
+  ).toHaveAttribute("href", "/pt-BR/search?kind=profiles");
 
   const { error } = await reader.db.from("follows").insert({
     follower_id: reader.id,

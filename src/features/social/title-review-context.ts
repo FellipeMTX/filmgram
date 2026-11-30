@@ -55,7 +55,7 @@ export async function loadTitleReviewContext(
     user
       ? db
           .from("reviews")
-          .select("id,rating,body,body_document,youtube_video_id")
+          .select("id,rating,body,body_document,youtube_video_id,updated_at")
           .eq("media_type", mediaType)
           .eq("tmdb_id", id)
           .eq("user_id", user.id)
