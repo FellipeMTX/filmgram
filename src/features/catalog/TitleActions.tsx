@@ -1,6 +1,6 @@
 import { actionGroup } from "@/lib/layout";
 import { Button } from "@/components/ui/button";
-import { toggleTitle } from "@/features/library/actions";
+import { setTitleState } from "@/features/library/actions";
 import { titleName, type Title } from "@/integrations/tmdb";
 import { TitleCollectionControl } from "./TitleCollectionControl";
 import { RecordRewatchButton } from "./RecordRewatchButton";
@@ -53,9 +53,10 @@ export function TitleActions({
           ["title_likes", states.title_likes ? t.liked : t.like],
         ] as [string, string][]
       ).map(([table, label]) => (
-        <form action={toggleTitle} key={table}>
+        <form action={setTitleState} key={table}>
           <TitleFields item={item} />
           <input type="hidden" name="table" value={table} />
+          <input type="hidden" name="desired" value={String(!states[table])} />
           <Button
             type="submit"
             variant="outline"

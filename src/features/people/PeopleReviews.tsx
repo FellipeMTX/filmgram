@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { signIn } from "@/features/auth/actions";
+import { buttonVariants } from "@/components/ui/button";
+import { SignInPanel } from "@/features/auth/SignInPanel";
 import { PersonReviewForm } from "@/features/people/PersonReviewForm";
 import type { PersonWork } from "@/features/people/filmography";
 import type { getPersonReviewData } from "@/features/people/review-queries";
@@ -85,19 +85,13 @@ export function PeopleReviews({
                 review={data.myReview}
               />
             ) : (
-              <>
-                <p className="mb-4 text-muted-foreground">
-                  {t.personReviewPrompt}
-                </p>
-                <form action={signIn}>
-                  <input
-                    type="hidden"
-                    name="next"
-                    value={`${basePath}#person-reviews`}
-                  />
-                  <Button type="submit">{t.signIn}</Button>
-                </form>
-              </>
+              <SignInPanel
+                locale={locale}
+                next={`${basePath}#person-reviews`}
+                context="person-review"
+                compact
+                headingLevel="h3"
+              />
             )}
           </section>
           <section>

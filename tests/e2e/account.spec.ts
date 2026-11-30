@@ -1,53 +1,49 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext } from "@playwright/test";
-import { createServerClient } from "@supabase/ssr";
-import type { Database } from "../../src/types/database.generated";
-
-async function signUp(context: BrowserContext, origin: string) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (
-    !url ||
-    !key ||
-    !["localhost", "127.0.0.1"].includes(new URL(url).hostname)
-  ) {
-    throw new Error("Account E2E tests require a local Supabase instance.");
-  }
-
-  const cookies = new Map<string, string>();
-  const client = createServerClient<Database>(url, key, {
-    cookies: {
-      getAll: () => Array.from(cookies, ([name, value]) => ({ name, value })),
-      setAll: (newCookies) => {
-        for (const { name, value } of newCookies) {
-          if (value) cookies.set(name, value);
-          else cookies.delete(name);
-        }
-      },
-    },
-  });
-  const { data, error } = await client.auth.signUp({
-    email: `e2e-${randomUUID()}@example.com`,
-    password: randomUUID(),
-    options: { data: { full_name: "Filmgram E2E" } },
-  });
-  if (error || !data.session) {
-    throw new Error(
-      error?.message ??
-        "Enable automatic confirmation on the local test instance.",
-    );
-  }
-  await context.addCookies(
-    Array.from(cookies, ([name, value]) => ({ name, value, url: origin })),
-  );
-  return { client, userId: data.session.user.id };
-}
+import { expect, test } from "@playwright/test";
+import { signUp } from "./account-helper";
 
 test.describe("signed-in account", () => {
   test.skip(
     process.env.FILMGRAM_E2E_AUTH !== "1",
     "Enable with the local Supabase stack",
   );
+
+  test("marking the same title from two tabs keeps the requested state", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    if (!baseURL) throw new Error("Expected the Playwright app origin");
+    const { client, userId } = await signUp(context, baseURL);
+    const other = await context.newPage();
+    for (const [mark, marked, table] of [
+      ["Marcar como assistido", "Assistido", "watched"],
+      ["Curtir", "Curtido", "title_likes"],
+    ] as const) {
+      await Promise.all(
+        [page, other].map((tab) => tab.goto("/pt-BR/title/movie/1726")),
+      );
+      for (const tab of [page, other]) {
+        await tab.getByRole("button", { name: mark, exact: true }).click();
+        await expect(
+          tab.getByRole("button", { name: marked, exact: true }),
+        ).toHaveAttribute("aria-pressed", "true");
+      }
+      const { count, error } = await client
+        .from(table)
+        .select("*", { count: "exact", head: true })
+        .match({ user_id: userId, media_type: "movie", tmdb_id: 1726 });
+      if (error) throw error;
+      expect(count).toBe(1);
+      for (const tab of [page, other]) {
+        await tab.getByRole("button", { name: marked, exact: true }).click();
+        await expect(
+          tab.getByRole("button", { name: mark, exact: true }),
+        ).toHaveAttribute("aria-pressed", "false");
+      }
+    }
+    await other.close();
+  });
 
   test("shows private profile collections and records another viewing from the title", async ({
     page,

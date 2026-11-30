@@ -51,6 +51,20 @@ test("shows compact sign-in alongside public film reviews", async ({
 test("shows the pending sign-in state and enables retry after OAuth fails", async ({
   page,
 }) => {
+  await page.route("**/auth/v1/authorize**", async (route) => {
+    const authorize = new URL(route.request().url());
+    const callback = new URL(authorize.searchParams.get("redirect_to")!);
+    const next = new URL(
+      callback.searchParams.get("next")!,
+      "http://127.0.0.1:3171",
+    );
+    next.searchParams.set("auth_error", "1");
+    await route.fulfill({
+      status: 302,
+      headers: { location: next.toString() },
+      body: "",
+    });
+  });
   let release!: () => void;
   const allowRequest = new Promise<void>((resolve) => {
     release = resolve;
@@ -88,6 +102,20 @@ test("shows the pending sign-in state and enables retry after OAuth fails", asyn
 test("returns to the selected movie reviews section if Google sign-in fails", async ({
   page,
 }) => {
+  await page.route("**/auth/v1/authorize**", async (route) => {
+    const authorize = new URL(route.request().url());
+    const callback = new URL(authorize.searchParams.get("redirect_to")!);
+    const next = new URL(
+      callback.searchParams.get("next")!,
+      "http://127.0.0.1:3171",
+    );
+    next.searchParams.set("auth_error", "1");
+    await route.fulfill({
+      status: 302,
+      headers: { location: next.toString() },
+      body: "",
+    });
+  });
   await page.goto("/pt-BR/title/movie/01726?tab=reviews#reviews");
   const button = page.getByRole("button", { name: "Entrar com Google" });
   await button.click();

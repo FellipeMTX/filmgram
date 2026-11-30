@@ -13,6 +13,7 @@ function decodeSegment(segment: string | undefined) {
 export async function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete("x-filmgram-internal-missing");
+  headers.set("x-filmgram-path", request.nextUrl.pathname);
   const locale = request.nextUrl.pathname.split("/")[1];
   headers.set(
     "x-filmgram-locale",

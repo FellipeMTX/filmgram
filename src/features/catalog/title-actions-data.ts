@@ -43,6 +43,8 @@ export async function getTitleActionsData(
   ]);
 
   if (favorite.error) throw favorite.error;
+  if (watched.error) throw watched.error;
+  if (liked.error) throw liked.error;
   if (playlists.error) throw playlists.error;
 
   return {

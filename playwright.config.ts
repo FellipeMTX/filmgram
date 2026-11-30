@@ -23,7 +23,10 @@ export default defineConfig({
   webServer: {
     command: `pnpm ${productionBuild ? "start" : "dev"} --hostname 127.0.0.1 --port ${port}`,
     port,
-    env: { FILMGRAM_FIXTURES: "1" },
+    env: {
+      FILMGRAM_FIXTURES: "1",
+      APP_ORIGIN: process.env.APP_ORIGIN || "https://filmgram.test",
+    },
     timeout: 120_000,
     reuseExistingServer: false,
   },
