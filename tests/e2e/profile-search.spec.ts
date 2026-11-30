@@ -20,7 +20,7 @@ test("profile search accepts literal underscores and opens the public profile", 
       const { client, userId } = await signUp(context, baseURL!);
       const { error } = await client
         .from("profiles")
-        .update({ handle: username })
+        .update({ handle: username, display_name: "Filmgram E2E" })
         .eq("id", userId);
       if (error) throw error;
     }
