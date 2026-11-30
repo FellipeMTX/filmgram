@@ -58,7 +58,6 @@ export default async function Profile({
     period,
     tab,
     type,
-    stats,
     followed,
     dashboard,
     history,
@@ -162,8 +161,8 @@ export default async function Profile({
               @{profile.handle}
             </p>
             <p className="mt-2 text-sm text-subtle">
-              {stats?.follower_count || 0} {t.followers} ·{" "}
-              {stats?.following_count || 0} {t.followingCount}
+              {profile.followers[0]?.count ?? 0} {t.followers} ·{" "}
+              {profile.following[0]?.count ?? 0} {t.followingCount}
             </p>
             {user && !own && (
               <div className="mt-4">

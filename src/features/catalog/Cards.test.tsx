@@ -23,6 +23,21 @@ describe("title card", () => {
     expect(screen.getByText("Pôster indisponível")).toBeInTheDocument();
     expect(screen.getByText("8.1")).toBeInTheDocument();
   });
+  it("shows the watched date instead of missing release and rating data", () => {
+    render(
+      <Card
+        locale="en"
+        item={{
+          id: 7,
+          media_type: "movie",
+          title: "A film",
+          watched_at: "2026-11-30T12:00:00Z",
+        }}
+      />,
+    );
+    expect(screen.getByText(/Watched on/)).toBeInTheDocument();
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
+  });
   it("shows a fallback if the poster fails to load", () => {
     const { container } = render(
       <Card

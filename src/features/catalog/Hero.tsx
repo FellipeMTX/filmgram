@@ -19,6 +19,7 @@ export function Hero({
   const [index, setIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [reset, setReset] = useState(0);
@@ -44,7 +45,14 @@ export function Hero({
   useEffect(() => {
     if (progress.current)
       progress.current.style.transform = `scaleX(${elapsed.current / DURATION})`;
-    if (hovered || focused || hidden || reducedMotion || items.length < 2)
+    if (
+      paused ||
+      hovered ||
+      focused ||
+      hidden ||
+      reducedMotion ||
+      items.length < 2
+    )
       return;
     let previous = performance.now();
     let frame: number;
@@ -62,7 +70,16 @@ export function Hero({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [focused, hidden, hovered, index, items.length, reducedMotion, reset]);
+  }, [
+    focused,
+    hidden,
+    hovered,
+    index,
+    items.length,
+    reducedMotion,
+    reset,
+    paused,
+  ]);
 
   const select = (i: number) => {
     elapsed.current = 0;
@@ -151,6 +168,13 @@ export function Hero({
       {items.length > 1 && (
         <div className="relative z-[1] col-start-1 row-start-1 mb-[15px] flex items-center self-end justify-self-center">
           <div className="flex items-center gap-0.5 rounded-full border border-controls-border bg-controls-background p-1">
+            <button
+              type="button"
+              className="rounded-full px-3 py-1 text-xs font-bold text-button-foreground hover:bg-accent"
+              onClick={() => setPaused((value) => !value)}
+            >
+              {paused ? t.playHighlights : t.pauseHighlights}
+            </button>
             {items.map((x, i) => (
               <button
                 type="button"

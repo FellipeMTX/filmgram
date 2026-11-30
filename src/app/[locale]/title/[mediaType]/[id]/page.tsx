@@ -78,6 +78,7 @@ export default async function Detail({
   const likes = Number(countResult?.data || 0);
   const stats = statsResult?.data;
   const poster = imageUrl(item.poster_path);
+  const episodeRuntime = item.episode_run_time?.find((minutes) => minutes > 0);
   return (
     <main>
       <div
@@ -107,8 +108,8 @@ export default async function Detail({
             <h1>{titleName(item)}</h1>
             <p className="text-title-overview">
               {year(item)} {item.genres?.map((g) => ` · ${g.name}`).join("")}
-              {item.runtime
-                ? ` · ${Math.floor(item.runtime / 60)}h ${item.runtime % 60}m`
+              {episodeRuntime
+                ? ` · ${Math.floor(episodeRuntime / 60)}h ${episodeRuntime % 60}m`
                 : ""}
             </p>
             <p className="text-xl font-bold [&_span]:text-primary [&_small]:text-xs [&_small]:font-medium [&_small]:text-cast-foreground">

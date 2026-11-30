@@ -12,7 +12,7 @@ vi.mock("@/integrations/tmdb", () => ({
   getTrending: mocks.trending,
   getTopRated: mocks.topRated,
   getPopular: mocks.popular,
-  getDetail: vi.fn(),
+  getFeedTitle: vi.fn(),
 }));
 vi.mock("@/integrations/supabase", () => ({
   currentUser: vi.fn().mockResolvedValue(null),

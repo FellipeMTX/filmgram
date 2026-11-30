@@ -78,7 +78,10 @@ const detailSchema = itemSchema.extend({
     })
     .optional(),
 });
-export type Title = z.infer<typeof detailSchema> & { media_type: MediaType };
+export type Title = z.infer<typeof detailSchema> & {
+  media_type: MediaType;
+  watched_at?: string | null;
+};
 const fixtures: Title[] = fixtureData as Title[];
 export { titleName, year, imageUrl } from "./tmdb-display";
 export class TmdbError extends Error {
@@ -540,6 +543,63 @@ export async function getMovieWatchProviders(
   return providerModes.some((mode) => options[mode].length > 0)
     ? options
     : null;
+}
+
+/** Search one bounded page per media type. */
+export async function searchTitles(
+  locale: string,
+  query: string,
+  type: "all" | MediaType = "all",
+  page = 1,
+): Promise<{ items: Title[]; hasNext: boolean }> {
+  const term = query.trim().slice(0, 100);
+  const safePage = Number.isInteger(page) && page > 0 && page <= 500 ? page : 1;
+  if (term.length < 2) return { items: [], hasNext: false };
+  if (process.env.FILMGRAM_FIXTURES === "1") {
+    const needle = term.toLocaleLowerCase(locale);
+    const matches = fixtures.filter(
+      (item) =>
+        (type === "all" || item.media_type === type) &&
+        (item.title || item.name || "")
+          .toLocaleLowerCase(locale)
+          .includes(needle),
+    );
+    return {
+      items: matches.slice((safePage - 1) * 20, safePage * 20),
+      hasNext: matches.length > safePage * 20,
+    };
+  }
+  const types: MediaType[] = type === "all" ? ["movie", "tv"] : [type];
+  const pages = await Promise.all(
+    types.map(async (media) => {
+      const data = z
+        .object({
+          results: z.array(z.unknown()),
+          total_pages: z.number().int().nonnegative(),
+        })
+        .parse(
+          await request(
+            `/search/${media}?query=${encodeURIComponent(term)}&page=${safePage}&include_adult=false`,
+            locale,
+            600,
+          ),
+        );
+      const items = data.results.flatMap((entry) => {
+        const parsed = itemSchema.safeParse(entry);
+        if (
+          !parsed.success ||
+          !(media === "movie" ? parsed.data.title : parsed.data.name)?.trim()
+        )
+          return [];
+        return [{ ...parsed.data, media_type: media }];
+      });
+      return { items, hasNext: safePage < Math.min(data.total_pages, 500) };
+    }),
+  );
+  return {
+    items: pages.flatMap((result) => result.items),
+    hasNext: pages.some((result) => result.hasNext),
+  };
 }
 
 /** Small, public catalog metadata for social cards; never includes credits. */

@@ -2,7 +2,7 @@ import Link from "next/link";
 import {
   getTrending,
   getTopRated,
-  getDetail,
+  getFeedTitle,
   getPopular,
   type MediaType,
   type Title,
@@ -62,32 +62,31 @@ export default async function Discover({
   let recentHistory: Awaited<ReturnType<typeof getRecentViewingTitles>> | null =
     null;
   let recentUnavailable = false;
+  let sampleUnavailable = false;
   if (db) {
-    const [{ data: likes }, { data: history }, recentResult] =
-      await Promise.all([
-        db.rpc(
-          "most_liked_titles",
-          type === "all"
-            ? { p_limit: 12 }
-            : { p_limit: 12, p_media_type: type },
-        ),
-        user
-          ? db
-              .from("watched")
-              .select("media_type,tmdb_id,media_title,poster_path,genre_ids")
-              .eq("user_id", user.id)
-              .order("watched_at", { ascending: false })
-              .limit(30)
-          : Promise.resolve({ data: [] }),
-        user
-          ? getRecentViewingTitles(db, type).then(
-              (data) => ({ data, error: false }),
-              () => ({ data: null, error: true }),
-            )
-          : Promise.resolve({ data: null, error: false }),
-      ]);
+    const [{ data: likes }, historyResult, recentResult] = await Promise.all([
+      db.rpc(
+        "most_liked_titles",
+        type === "all" ? { p_limit: 12 } : { p_limit: 12, p_media_type: type },
+      ),
+      user
+        ? db
+            .from("watched")
+            .select("media_type,tmdb_id,media_title,poster_path,genre_ids")
+            .eq("user_id", user.id)
+            .order("watched_at", { ascending: false })
+            .limit(30)
+        : Promise.resolve({ data: [], error: null }),
+      user
+        ? getRecentViewingTitles(db, type).then(
+            (data) => ({ data, error: false }),
+            () => ({ data: null, error: true }),
+          )
+        : Promise.resolve({ data: null, error: false }),
+    ]);
     liked = (likes || []) as typeof liked;
-    watched = (history || []) as typeof watched;
+    watched = (historyResult.data || []) as typeof watched;
+    sampleUnavailable = !!historyResult.error;
     recentHistory = recentResult.data;
     recentUnavailable = recentResult.error;
   }
@@ -98,7 +97,32 @@ export default async function Discover({
   const watchedKeys = new Set(
     watched.map((x) => `${x.media_type}-${x.tmdb_id}`),
   );
-  const recommended = items
+  // Check only the current candidates against the complete library, not just
+  // the recent sample used to score genres. Fail closed if this lookup fails.
+  let candidateLookupFailed = sampleUnavailable;
+  if (db && user && items.length) {
+    const checks = await Promise.all(
+      (["movie", "tv"] as const).map(async (mediaType) => {
+        const ids = items
+          .filter((item) => item.media_type === mediaType)
+          .map((item) => item.id);
+        if (!ids.length) return { data: [], error: null };
+        return db
+          .from("watched")
+          .select("media_type,tmdb_id")
+          .eq("user_id", user.id)
+          .eq("media_type", mediaType)
+          .in("tmdb_id", ids);
+      }),
+    );
+    candidateLookupFailed ||= checks.some((result) => !!result.error);
+    checks.forEach((result) =>
+      result.data?.forEach((row) =>
+        watchedKeys.add(`${row.media_type}-${row.tmdb_id}`),
+      ),
+    );
+  }
+  const recommended = (candidateLookupFailed ? [] : items)
     .filter(
       (x) =>
         !watchedKeys.has(`${x.media_type}-${x.id}`) &&
@@ -115,7 +139,7 @@ export default async function Discover({
         .filter((x) => type === "all" || x.media_type === type)
         .slice(0, 12)
         .map((x) =>
-          getDetail(locale, x.media_type, x.tmdb_id).catch(() => null),
+          getFeedTitle(locale, x.media_type, x.tmdb_id).catch(() => null),
         ),
     )
   ).filter((x): x is Title => !!x);
@@ -134,10 +158,17 @@ export default async function Discover({
     media_type: x.mediaType,
     title: x.title,
     poster_path: x.posterPath,
+    watched_at: x.lastWatchedAt,
   }));
   return (
     <main>
       <div className={container}>
+        <Link
+          className="inline-block mt-5 text-sm font-bold text-primary underline underline-offset-4"
+          href={`/${locale}/search`}
+        >
+          {copy.search}
+        </Link>
         <div
           className="flex h-[62px] items-center gap-[26px] mobile:my-2 mobile:mb-5 mobile:h-auto mobile:gap-2"
           aria-label={t.mediaType}
@@ -216,7 +247,7 @@ export default async function Discover({
                 title={t.recommended}
                 items={recommended}
                 locale={locale}
-                empty={t.noRecommendations}
+                empty={candidateLookupFailed ? t.error : t.noRecommendations}
               />
             )}
             {trendingResult.failed ? (
@@ -279,6 +310,7 @@ export default async function Discover({
 
 const catalogCopy = {
   en: {
+    search: "Search films, series and profiles",
     failure: "The catalog is temporarily unavailable.",
     failureDetail: "Please try again in a moment.",
     sectionFailure: "This section is temporarily unavailable.",
@@ -294,6 +326,7 @@ const catalogCopy = {
     retry: "Try again",
   },
   "pt-BR": {
+    search: "Buscar filmes, séries e perfis",
     failure: "O catálogo está temporariamente indisponível.",
     failureDetail: "Tente novamente em instantes.",
     sectionFailure: "Esta seção está temporariamente indisponível.",
@@ -309,6 +342,7 @@ const catalogCopy = {
     retry: "Tentar novamente",
   },
   es: {
+    search: "Buscar películas, series y perfiles",
     failure: "El catálogo no está disponible temporalmente.",
     failureDetail: "Inténtalo de nuevo en unos momentos.",
     sectionFailure: "Esta sección no está disponible temporalmente.",
